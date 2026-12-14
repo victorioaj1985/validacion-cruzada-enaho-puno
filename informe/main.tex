@@ -1,0 +1,703 @@
+% =====================================================================
+%  Validación cruzada aplicada a la ENAHO 2025 (Puno)
+%  Artículo. Compila en Overleaf con pdfLaTeX (por defecto).
+%  Las figuras van en la carpeta figuras/ (o ../graficas/ en el repositorio).
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{babel}
+\babelprovide[import, main]{spanish}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{icomma}
+\usepackage{graphicx}
+\usepackage{booktabs, tabularx, array}
+\usepackage[table]{xcolor}
+\usepackage{caption}
+\usepackage{placeins}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figuras/}{../graficas/}}
+\definecolor{teal}{HTML}{006973}
+
+\addto\captionsspanish{%
+  \renewcommand{\figurename}{Figura}%
+  \renewcommand{\tablename}{Tabla}%
+  \renewcommand{\abstractname}{Resumen}%
+  \renewcommand{\refname}{Referencias}}
+
+\captionsetup{font=small, labelfont=bf, labelsep=period, margin=0.5cm}
+\captionsetup[table]{position=top}
+\setlist{itemsep=1pt, topsep=3pt}
+\setlength{\emergencystretch}{2em}
+\renewcommand{\arraystretch}{1.12}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{4}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.75}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\itshape Validación cruzada con la ENAHO 2025 (Puno)}
+\fancyhead[R]{\small\itshape Ciencia de Datos I}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\newcommand{\MSE}{\operatorname{MSE}}
+\newcommand{\CV}{\operatorname{CV}}
+
+% =====================================================================
+\begin{document}
+
+\thispagestyle{plain}
+\begin{center}
+{\LARGE\bfseries Selección de la complejidad de un modelo mediante\\[2pt]
+validación cruzada: ingreso y gasto de los hogares\\[2pt] de Puno (ENAHO 2025)\par}
+\vspace{14pt}
+{\large Victor Serapio Aquize Jimenez\par}
+\vspace{3pt}
+{\small Universidad Nacional del Altiplano, Puno, Perú\\
+Curso: Ciencia de Datos I (2026-II) \,·\, Tema: Validación cruzada\par}
+\vspace{3pt}
+{\small Diciembre de 2026\par}
+\end{center}
+
+\vspace{4pt}
+\begin{abstract}
+\noindent
+La complejidad de un modelo predictivo no debe elegirse por su ajuste a los datos de
+entrenamiento, porque ese error siempre disminuye al añadir flexibilidad. Este trabajo
+aplica la validación cruzada para elegir el grado de una regresión polinómica que predice
+el logaritmo del gasto mensual por persona a partir del logaritmo del ingreso mensual por
+persona, con datos reales de 1\,079 hogares de Puno de la Encuesta Nacional de Hogares
+(ENAHO) 2025 del INEI. Se comparan cinco esquemas: partición única 70/30, K-Fold con
+$k=5$ y $k=10$, validación agrupada por conglomerado (GroupKFold) y dejar uno fuera
+(LOOCV), con polinomios de grado 1 a 10 dentro de un \emph{Pipeline} que evita la fuga de
+información. K-Fold 5 y K-Fold 10 eligen el grado 6 ($\CV_{(5)} = 0,2717$), mientras que
+GroupKFold y LOOCV eligen el grado 7; sin embargo, la mejora frente a una recta es de
+apenas 0,004, menor que la variabilidad entre pliegues (desviación estándar de 0,036), y
+la regla de un error estándar selecciona el grado 1 en todos los esquemas. La partición
+única resultó inestable: su error y el grado elegido cambiaron con la semilla, y el
+polinomio de grado 10 alcanzó un error de 2,65 por extrapolación. Se concluye que la
+validación cruzada evita conclusiones engañosas de una sola partición y que, en estos
+datos, un modelo simple es preferible por su estabilidad e interpretabilidad.
+
+\vspace{6pt}\noindent
+\textbf{Palabras clave:} validación cruzada; K-Fold; GroupKFold; sobreajuste;
+regresión polinómica; ENAHO; Puno.
+\end{abstract}
+
+% =====================================================================
+\section{Introducción}
+
+Puno es uno de los departamentos con mayor pobreza monetaria del Perú: en 2025 alcanzó
+37,5\,\%, frente a 25,7\,\% en el promedio nacional \cite{peruano2026}. El INEI mide la
+pobreza monetaria comparando el gasto mensual por persona del hogar con una línea de
+pobreza \cite{inei2026dicc}; por ello, entender y predecir el gasto de los hogares a
+partir de otras variables, como el ingreso, es relevante para el análisis de las
+condiciones de vida en la región.
+
+Al construir un modelo predictivo surge una pregunta metodológica: ¿qué tan flexible debe
+ser? Un modelo demasiado simple no capta la relación (\emph{subajuste}); uno demasiado
+flexible memoriza el ruido de la muestra y predice mal datos nuevos
+(\emph{sobreajuste}). El error calculado con los mismos datos de entrenamiento no sirve
+para decidir, porque disminuye siempre que aumenta la complejidad
+\cite{hastie2009,james2021}. La validación cruzada estima el error de predicción con datos
+que el modelo no utilizó al ajustarse y permite elegir la complejidad de forma objetiva
+\cite{stone1974,kohavi1995,arlot2010}.
+
+El objetivo de este trabajo es aplicar y comparar distintos esquemas de validación
+---partición única 70/30, K-Fold con $k=5$ y $k=10$, GroupKFold y LOOCV--- para elegir el
+grado de un polinomio que predice el gasto por persona de los hogares de Puno a partir de
+su ingreso por persona, usando datos reales de la ENAHO 2025. Adicionalmente, se evalúan
+la variabilidad de una partición única, la elección del número de pliegues, la
+estabilidad del grado elegido y el control de la fuga de información.
+
+El documento se organiza así: la sección~\ref{sec:marco} resume los conceptos; la
+sección~\ref{sec:datos} describe los datos; la sección~\ref{sec:metodo}, la metodología;
+la sección~\ref{sec:resultados} presenta los resultados; y las secciones
+\ref{sec:discusion} a \ref{sec:conclusiones} contienen la discusión, las limitaciones y
+las conclusiones.
+
+% =====================================================================
+\section{Marco conceptual}\label{sec:marco}
+
+\paragraph{Error de entrenamiento y error de generalización.}
+Sea un conjunto de $n$ observaciones $(x_i, y_i)$ y un modelo $\hat f$. El error
+cuadrático medio (MSE) sobre un conjunto $S$ es
+\begin{equation}
+\MSE(S) = \frac{1}{|S|}\sum_{i\in S}\bigl(y_i - \hat f(x_i)\bigr)^2 .
+\end{equation}
+Si $S$ son los mismos datos de ajuste, se obtiene el error de entrenamiento, que es una
+estimación optimista del error en datos nuevos (error de generalización)
+\cite{hastie2009}.
+
+\paragraph{Partición única (\emph{hold-out}).}
+Se reserva una fracción de los datos (por ejemplo, 30\,\%) para validar y se ajusta el
+modelo con el resto. Es sencilla, pero su resultado depende de qué observaciones caen en
+cada grupo y desaprovecha datos para el ajuste \cite{james2021}.
+
+\paragraph{Validación cruzada de $k$ pliegues.}
+Los datos se dividen al azar en $k$ pliegues $S_1,\dots,S_k$ de tamaño similar. En la
+ronda $j$ el modelo $\hat f^{(-j)}$ se ajusta sin el pliegue $S_j$ y se evalúa en él. La
+estimación del error es el promedio de los $k$ errores:
+\begin{equation}
+\CV_{(k)} = \frac{1}{k}\sum_{j=1}^{k}\MSE_j,\qquad
+\MSE_j = \frac{1}{|S_j|}\sum_{i\in S_j}\bigl(y_i - \hat f^{(-j)}(x_i)\bigr)^2 .
+\label{eq:cv}
+\end{equation}
+Cada observación se usa exactamente una vez para validar \cite{stone1974,kohavi1995}.
+El caso extremo $k=n$ es la validación \emph{dejando uno fuera} (LOOCV), que requiere $n$
+ajustes por modelo.
+
+\paragraph{Elección de $k$.}
+Con $k$ pequeño cada modelo se entrena con menos datos, por lo que el error tiende a
+sobrestimarse (sesgo); con $k$ grande el costo computacional crece en proporción a $k$.
+En la práctica, $k=5$ o $k=10$ ofrecen un buen equilibrio \cite{kohavi1995,james2021,arlot2010}.
+
+\paragraph{Validación agrupada.}
+Cuando las observaciones forman grupos con dependencia interna (por ejemplo, hogares de
+un mismo conglomerado), conviene que cada grupo quede completo en entrenamiento o en
+validación, para no sobrestimar la capacidad predictiva \cite{roberts2017}. GroupKFold
+implementa esta idea. Otras variantes, como la validación estratificada (para
+clasificación) o la de series de tiempo (para datos ordenados en el tiempo), no aplican a
+este problema de regresión con datos de corte transversal.
+
+\paragraph{Fuga de información.}
+Ocurre cuando información de los datos de validación interviene en el ajuste; por
+ejemplo, si la media $\mu$ y la desviación estándar $\sigma$ usadas para estandarizar se
+calculan con todos los datos antes de dividirlos \cite{kaufman2012}. Un \emph{Pipeline}
+encadena el preprocesamiento y el modelo, de modo que en cada pliegue todo se estima solo
+con los datos de entrenamiento \cite{pedregosa2011}.
+
+\paragraph{Regla de un error estándar.}
+Como $\CV_{(k)}$ es una estimación con incertidumbre, puede elegirse el modelo más simple
+cuyo error no supere el mínimo más un error estándar, $\mathrm{EE}=s/\sqrt{k}$, donde $s$
+es la desviación estándar de los $k$ errores \cite{hastie2009}.
+
+% =====================================================================
+\section{Datos}\label{sec:datos}
+
+\subsection{Fuente}
+Se utilizó el módulo 34 (\emph{Sumarias, variables calculadas}) de la ENAHO 2025,
+metodología actualizada, periodo anual \cite{inei2026enaho}. Este módulo tiene una fila
+por hogar con el ingreso y el gasto ya agregados por el INEI, por lo que es la opción más
+liviana de la encuesta para este ejercicio. La Tabla~\ref{tab:ficha} resume la ficha
+técnica.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Ficha de los datos.}\label{tab:ficha}
+\begin{tabularx}{0.92\linewidth}{>{\bfseries}p{3.4cm}X}
+\toprule
+Encuesta & ENAHO, Condiciones de Vida y Pobreza, metodología actualizada (INEI)\\
+Año y periodo & 2025, anual (enero--diciembre)\\
+Módulo & 34, Sumarias (variables calculadas), archivo \texttt{Sumaria-2025}\\
+Enlace oficial & \url{https://proyectos.inei.gob.pe/microdatos/}\\
+Archivo nacional & 33\,702 hogares y 161 variables\\
+Muestra usada & 1\,079 hogares de Puno (UBIGEO 21xxxx)\\
+Grupos & 185 conglomerados (de 2 a 8 hogares; mediana 6), 70 distritos, 13 provincias\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+El archivo nacional no se descargó del servidor del INEI, sino de una copia pública en
+GitHub que lo reproduce en el formato original \cite{copia2026}. Su fidelidad se verificó
+de tres maneras: (i) coincide en los 33\,702 hogares y en el 100\,\% de los valores
+comparados con una segunda copia independiente \cite{copia2026b}; (ii) con estos datos se
+reproducen exactamente las tasas oficiales de pobreza monetaria de 2025, 25,7\,\% en el
+Perú y 37,5\,\% en Puno \cite{peruano2026}; y (iii) la condición de pobreza del archivo
+coincide en el 100\,\% de los hogares con la regla oficial (gasto mensual por persona
+menor que la línea de pobreza). Las filas de Puno se conservaron sin modificaciones.
+
+\subsection{Variables}
+A partir del ingreso neto total anual del hogar (INGHOG2D), del gasto total bruto anual
+(GASHOG2D) y del número de miembros (MIEPERHO) se construyeron:
+\begin{equation}
+x = \ln\!\left(\frac{\text{INGHOG2D}}{12\cdot\text{MIEPERHO}}\right),\qquad
+y = \ln\!\left(\frac{\text{GASHOG2D}}{12\cdot\text{MIEPERHO}}\right),
+\end{equation}
+es decir, los logaritmos del ingreso y del gasto mensual por persona. El conglomerado
+(CONGLOME) define los grupos para GroupKFold. Ningún hogar presentó ingreso o gasto nulo
+o negativo, por lo que no se eliminaron observaciones.
+
+\subsection{Descripción}
+La Tabla~\ref{tab:desc} y la Figura~\ref{fig:dispersion} muestran que el gasto crece con
+el ingreso (correlación de 0,529 entre los logaritmos), aunque con gran dispersión. El
+43,0\,\% de los hogares registra un gasto mayor que su ingreso, y solo 79 hogares
+(7,3\,\%) superan S/ 2\,000 mensuales por persona.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Estadísticas descriptivas de los 1\,079 hogares de Puno.}\label{tab:desc}
+\begin{tabular}{lrrrr}
+\toprule
+Variable & Promedio & Mediana & Mínimo & Máximo\\
+\midrule
+Ingreso mensual por persona (S/) & 815,12 & 559,67 & 46,65 & 8\,150,32\\
+Gasto mensual por persona (S/)   & 613,43 & 490,92 & 58,25 & 4\,911,21\\
+Miembros del hogar               & 2,74 & 2 & 1 & 10\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.72\linewidth]{00_dispersion.png}
+\caption{Gasto e ingreso mensual por persona de los hogares de Puno (escalas
+logarítmicas). Fuente: ENAHO 2025, INEI.}
+\label{fig:dispersion}
+\end{figure}
+
+% =====================================================================
+\section{Metodología}\label{sec:metodo}
+
+\subsection{Modelo}
+Se ajustaron regresiones polinómicas de grado $d \in \{1,\dots,10\}$:
+\begin{equation}
+y = \beta_0 + \sum_{p=1}^{d}\beta_p\, z^p + \varepsilon,\qquad z = \frac{x-\mu}{\sigma},
+\end{equation}
+estimadas por mínimos cuadrados. Cada modelo se implementó como un \emph{Pipeline} de
+scikit-learn \cite{pedregosa2011} con tres pasos: estandarización
+(\texttt{StandardScaler}), generación de potencias (\texttt{PolynomialFeatures}) y
+regresión lineal (\texttt{LinearRegression}). Así, $\mu$ y $\sigma$ se estiman en cada
+ronda solo con los datos de entrenamiento.
+
+\subsection{Esquemas de validación}
+La Tabla~\ref{tab:esquemas} resume los esquemas comparados. En todos se usó la semilla
+aleatoria 42, salvo en los análisis de sensibilidad.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Esquemas de validación comparados.}\label{tab:esquemas}
+\begin{tabular}{lll r}
+\toprule
+Esquema & División & Grupos & Ajustes por grado\\
+\midrule
+Partición 70/30 & 755 entrenamiento, 324 validación & no & 1\\
+K-Fold 5 & 5 pliegues al azar (215--216 hogares) & no & 5\\
+K-Fold 10 & 10 pliegues al azar (107--108 hogares) & no & 10\\
+GroupKFold 5 & 5 pliegues de conglomerados completos & sí & 5\\
+LOOCV & $n = 1\,079$ pliegues de un hogar & no & 1\,079\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Selección del modelo y análisis complementarios}
+Para cada esquema se eligió el grado con menor error de validación y se aplicó la regla
+de un error estándar. El modelo final se obtuvo con el grado elegido por K-Fold 5,
+reajustado con los 1\,079 hogares. Como análisis complementarios se realizaron:
+(i) la partición 70/30 con otras cinco semillas; (ii) K-Fold 5 con 20 semillas para
+evaluar la estabilidad del grado elegido; (iii) la estimación del error del grado elegido
+con $k \in \{2, 3, 5, 10, 20, 50\}$ (10 semillas cada uno) y con LOOCV; y (iv) una
+comparación entre estandarizar con todos los datos (con fuga) y hacerlo dentro del
+\emph{Pipeline}.
+
+\subsection{Implementación y reproducibilidad}
+El análisis se realizó en Python con pandas \cite{mckinney2010}, scikit-learn
+\cite{pedregosa2011} y matplotlib \cite{hunter2007}, en el entorno Positron. El código
+está organizado en nueve scripts que siguen el proceso de ciencia de datos (preparación,
+exploración, validación, comparación y visualización) y se ejecuta completo con
+\texttt{python codigo/ejecutar\_todo.py}. Todos los resultados son reproducibles con la
+misma semilla.
+
+% =====================================================================
+\section{Resultados}\label{sec:resultados}
+
+\subsection{Partición única 70/30}
+La Figura~\ref{fig:7030} ilustra la partición y la Tabla~\ref{tab:7030} sus errores. El
+menor error de validación corresponde al grado 6 (0,236). Dos resultados llaman la
+atención. Primero, el error de validación es menor que el de entrenamiento, lo que indica
+que el 30\,\% reservado resultó, por azar, más fácil de predecir. Segundo, el grado 10
+alcanza un error de 2,650: el conjunto de validación contiene un hogar con S/ 8\,150 por
+persona, mientras que el máximo del entrenamiento es S/ 5\,249; fuera de ese rango el
+polinomio extrapola de forma extrema y ese único hogar explica el 77\,\% del error.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.80\linewidth]{04_una_sola_particion.png}
+\caption{Partición única 70/30 (semilla 42) y error de validación del grado elegido.}
+\label{fig:7030}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Error (MSE) de la partición 70/30 por grado del polinomio.}\label{tab:7030}
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lrrrrrrrrrr}
+\toprule
+Grado & 1 & 2 & 3 & 4 & 5 & 6 & 7 & 8 & 9 & 10\\
+\midrule
+Entrenamiento & 0,287 & 0,287 & 0,284 & 0,284 & 0,284 & 0,283 & 0,282 & 0,281 & 0,281 & 0,281\\
+Validación    & 0,246 & 0,244 & 0,244 & 0,245 & 0,246 & \textbf{0,236} & 0,272 & 0,533 & 0,571 & 2,650\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Al repetir la partición con otras cinco semillas (Figura~\ref{fig:otra}), el error del
+grado 6 varió entre 0,246 y 0,283 y el grado ganador cambió entre 2, 3 y 7. Una sola
+partición, por tanto, no ofrece una base confiable para elegir el modelo.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.86\linewidth]{05_otra_particion_otro_error.png}
+\caption{Cinco particiones 70/30 con distintas semillas: ubicación de los primeros 40
+hogares, error de validación del grado 6 y grado ganador en cada una.}
+\label{fig:otra}
+\end{figure}
+
+\subsection{Validación cruzada con K-Fold 5}
+La Figura~\ref{fig:pliegues} muestra el esquema de cinco pliegues con los errores
+obtenidos por el polinomio de grado 6 en cada ronda, y la Figura~\ref{fig:promedio} su
+promedio. Los errores por pliegue van de 0,226 a 0,308, y su promedio,
+$\CV_{(5)} = 0,272$, es la estimación del error de generalización según la
+ecuación~\eqref{eq:cv}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.80\linewidth]{02_esquema_5_pliegues.png}
+\caption{Esquema de K-Fold con $k=5$ y error de validación del polinomio de grado 6 en
+cada ronda.}
+\label{fig:pliegues}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.66\linewidth]{06_promedio_k_errores.png}
+\caption{Errores de validación de los cinco pliegues y su promedio ($\CV_{(5)}$).}
+\label{fig:promedio}
+\end{figure}
+
+La Figura~\ref{fig:error} compara el error de entrenamiento y el de validación cruzada
+según el grado. El error de entrenamiento disminuye de forma monótona, mientras que el de
+validación alcanza su mínimo en el grado 6 (0,2717) y aumenta con claridad en los grados 9
+(0,2831) y 10 (0,2917), lo que evidencia sobreajuste. Sin embargo, la diferencia entre el
+grado 1 (0,2757) y el grado 6 es de solo 0,004, frente a una desviación estándar entre
+pliegues de 0,036. Con la regla de un error estándar (límite 0,2878) se elige el grado 1.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.80\linewidth]{03_error_vs_grado.png}
+\caption{Error de entrenamiento y de validación cruzada (K-Fold 5) según el grado del
+polinomio.}
+\label{fig:error}
+\end{figure}
+
+La Figura~\ref{fig:complejidad} presenta los polinomios de grado 1, 6 y 10 ajustados con
+todos los hogares. En la zona central de los datos las tres curvas son casi idénticas;
+las diferencias se concentran en los extremos, donde hay pocos hogares y los polinomios
+de grado alto se curvan sin respaldo en los datos.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\linewidth]{01_complejidad_modelo.png}
+\caption{Subajuste, mejor grado según validación cruzada y sobreajuste: polinomios de
+grado 1, 6 y 10 ajustados con los 1\,079 hogares.}
+\label{fig:complejidad}
+\end{figure}
+
+\subsection{Elección de $k$ y LOOCV}
+La Figura~\ref{fig:k} muestra el error estimado del polinomio de grado 6 para distintos
+valores de $k$, repitiendo cada uno con 10 semillas. Con $k=2$ el error promedio es mayor
+(0,2757) y varía más entre semillas (rango de 0,0065), porque cada modelo se entrena con
+la mitad de los datos. A partir de $k=5$ la estimación se estabiliza en torno a 0,273
+(rango de 0,0031 con $k=5$ y de 0,0027 con $k=10$), mientras que el costo crece en
+proporción a $k$: LOOCV requiere 1\,079 ajustes por grado y produce prácticamente la misma
+estimación (0,2730). Por ello, $k=5$ o $k=10$ resultan suficientes.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.80\linewidth]{07_elegir_k.png}
+\caption{Error estimado del grado 6 y número de ajustes según el número de pliegues $k$.
+Los puntos grises son repeticiones con distintas semillas.}
+\label{fig:k}
+\end{figure}
+
+\subsection{Validación agrupada (GroupKFold)}
+Con K-Fold normal, en cada ronda entre 128 y 135 de los 185 conglomerados tenían hogares
+tanto en entrenamiento como en validación; con GroupKFold, ninguno
+(Figura~\ref{fig:agrupada}). Aun así, los errores fueron similares a los de K-Fold: el
+mínimo se obtuvo con el grado 7 (0,2718), seguido muy de cerca por los grados 3 y 6
+(0,2723). Esto es coherente con un modelo que solo usa el ingreso del propio hogar y no
+información del entorno, por lo que mezclar vecinos no le otorga ventaja.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.82\linewidth]{08_agrupada_groupkfold.png}
+\caption{Asignación de hogares en la primera ronda con K-Fold normal y con GroupKFold
+(ocho conglomerados de ejemplo).}
+\label{fig:agrupada}
+\end{figure}
+
+\subsection{Comparación de los esquemas}
+La Tabla~\ref{tab:comparacion} y la Figura~\ref{fig:comparacion} comparan los errores de
+validación de los cinco esquemas. Los cuatro esquemas de validación cruzada producen
+curvas casi idénticas y eligen los grados 6 o 7, con errores mínimos entre 0,2717 y
+0,2724; en todos ellos, la regla de un error estándar elige el grado 1. La partición
+70/30, en cambio, da errores menores por azar y un error extremo en los grados altos.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Error de validación (MSE, en logaritmos) por grado y esquema. En negrita, el
+mínimo de cada esquema.}\label{tab:comparacion}
+\begin{tabular}{crrrrrr}
+\toprule
+Grado & Entrenamiento & 70/30 & K-Fold 5 & K-Fold 10 & GroupKFold 5 & LOOCV\\
+\midrule
+1  & 0,2744 & 0,2457 & 0,2757 & 0,2758 & 0,2757 & 0,2757\\
+2  & 0,2735 & 0,2439 & 0,2751 & 0,2751 & 0,2750 & 0,2755\\
+3  & 0,2707 & 0,2437 & 0,2736 & 0,2738 & 0,2723 & 0,2739\\
+4  & 0,2705 & 0,2449 & 0,2758 & 0,2752 & 0,2738 & 0,2756\\
+5  & 0,2698 & 0,2455 & 0,2757 & 0,2760 & 0,2758 & 0,2767\\
+6  & 0,2674 & \textbf{0,2358} & \textbf{0,2717} & \textbf{0,2724} & 0,2723 & 0,2730\\
+7  & 0,2668 & 0,2721 & 0,2722 & 0,2729 & \textbf{0,2718} & \textbf{0,2721}\\
+8  & 0,2667 & 0,5327 & 0,2743 & 0,2750 & 0,2747 & 0,2735\\
+9  & 0,2664 & 0,5706 & 0,2831 & 0,2842 & 0,2775 & 0,2796\\
+10 & 0,2662 & 2,6497 & 0,2917 & 0,2909 & 0,2868 & 0,2937\\
+\midrule
+Mejor grado & -- & 6 & 6 & 6 & 7 & 7\\
+Regla 1 EE  & -- & -- & 1 & 1 & 1 & 1\\
+Ajustes por grado & -- & 1 & 5 & 10 & 5 & 1\,079\\
+\bottomrule
+\end{tabular}
+
+\vspace{3pt}
+\begin{minipage}{0.9\linewidth}\footnotesize
+Nota: ``Entrenamiento'' es el error de entrenamiento promedio de K-Fold 5.
+\end{minipage}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{12_comparacion_metodos.png}
+\caption{Error de validación según el grado en cada esquema. El círculo marca el mínimo.}
+\label{fig:comparacion}
+\end{figure}
+
+\subsection{Estabilidad del grado elegido}
+Al repetir K-Fold 5 con 20 semillas distintas, el grado 7 resultó elegido en 11 ocasiones,
+el grado 6 en 7 y el grado 3 en 2 (Figura~\ref{fig:estabilidad}). El grado óptimo depende,
+por tanto, de la forma en que se reparten los hogares, lo que confirma que las
+diferencias entre estos modelos son pequeñas.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.66\linewidth]{09_estabilidad_mejor_grado.png}
+\caption{Número de veces que cada grado obtiene el menor error en 20 repeticiones de
+K-Fold 5.}
+\label{fig:estabilidad}
+\end{figure}
+
+\subsection{Fuga de información}
+La media y la desviación estándar de $x$ calculadas con todos los hogares
+($\mu = 6,345$; $\sigma = 0,841$) difieren de las obtenidas solo con los 863 hogares de
+entrenamiento de la primera ronda ($\mu = 6,361$; $\sigma = 0,835$)
+(Figura~\ref{fig:fuga}). En este modelo, sin embargo, estandarizar con todos los datos o
+dentro del \emph{Pipeline} produjo el mismo error de validación (diferencia de
+$2,2\times10^{-16}$), porque una regresión polinómica sin penalización compensa cualquier
+cambio de escala con sus coeficientes. En modelos con regularización, vecinos más
+cercanos o imputación de datos faltantes la fuga sí alteraría los resultados
+\cite{kaufman2012}, por lo que el uso del \emph{Pipeline} sigue siendo la práctica
+correcta.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.78\linewidth]{10_fuga_de_informacion.png}
+\caption{Estandarización con todos los datos (con fuga) frente a estandarización dentro
+de cada pliegue (\emph{Pipeline}).}
+\label{fig:fuga}
+\end{figure}
+
+\subsection{Modelo final}
+Siguiendo el flujo completo de la Figura~\ref{fig:flujo}, el polinomio de grado 6 se
+reajustó con los 1\,079 hogares. El modelo explica el 29,7\,\% de la variación del
+logaritmo del gasto ($R^2 = 0,297$). Su error esperado en datos nuevos es
+$\CV_{(5)} = 0,2717$, cuya raíz (0,521) implica que el gasto observado suele ubicarse
+entre 0,59 y 1,68 veces el gasto predicho. La Tabla~\ref{tab:ejemplos} traduce las
+predicciones a soles.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.86\linewidth]{11_flujo_completo.png}
+\caption{Flujo completo: datos, validación cruzada, elección del grado y reajuste con todos
+los datos.}
+\label{fig:flujo}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Gasto típico predicho por el modelo final ($e^{\hat y}$, cercano a la mediana).}
+\label{tab:ejemplos}
+\begin{tabular}{rrr}
+\toprule
+Ingreso mensual por persona & Gasto típico predicho & Gasto / ingreso\\
+\midrule
+S/ 200    & S/ 343,0 & 171,5\,\%\\
+S/ 500    & S/ 447,5 & 89,5\,\%\\
+S/ 1\,000 & S/ 660,0 & 66,0\,\%\\
+S/ 2\,000 & S/ 886,7 & 44,3\,\%\\
+S/ 4\,000 & S/ 853,3 & 21,3\,\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La proporción del ingreso destinada al gasto disminuye a medida que el ingreso aumenta.
+No obstante, el modelo predice un gasto menor con S/ 4\,000 que con S/ 2\,000, un
+resultado sin sentido económico que proviene de la curvatura del polinomio en un extremo
+con muy pocos datos (solo 15 hogares superan S/ 4\,000).
+
+\FloatBarrier
+% =====================================================================
+\section{Discusión}\label{sec:discusion}
+
+Los resultados reproducen con datos reales los principios de la validación cruzada. El
+error de entrenamiento disminuyó con cada grado adicional, mientras que el error de
+validación dejó de mejorar y aumentó en los grados más altos, lo que muestra que el ajuste
+a la muestra no es un buen criterio de selección.
+
+La partición única 70/30 fue la estrategia menos confiable: su error dependió de la
+semilla, eligió grados distintos en cada repetición y mostró un error extremo cuando la
+validación incluyó un hogar fuera del rango de entrenamiento. K-Fold, al usar todas las
+observaciones para validar y promediar los errores, produjo estimaciones más estables, y
+los resultados con $k=5$, $k=10$ y LOOCV fueron prácticamente iguales, con un costo
+computacional muy distinto. Por ello, $k=5$ es una elección razonable para estos datos.
+
+El grado con menor error fue 6 o 7 según el esquema, pero la ventaja frente a una recta
+es menor que la incertidumbre de la propia estimación, y el ganador cambia con la
+semilla. La regla de un error estándar favorece el modelo lineal, que es más estable, más
+fácil de interpretar y no presenta comportamientos anómalos en los extremos. En la
+práctica, este resultado sugiere que la relación entre el logaritmo del ingreso y el
+logaritmo del gasto en Puno es aproximadamente lineal, con una elasticidad gasto-ingreso
+de 0,388: un aumento de 1\,\% en el ingreso por persona se asocia, en promedio, con un
+aumento de alrededor de 0,39\,\% en el gasto por persona.
+
+Finalmente, GroupKFold no modificó las conclusiones, debido a que el modelo no utiliza
+información del entorno del hogar. En modelos con variables territoriales o de vivienda,
+la validación agrupada sería necesaria para evitar estimaciones optimistas.
+
+% =====================================================================
+\section{Limitaciones}\label{sec:limitaciones}
+
+\begin{enumerate}
+  \item El modelo usa un solo predictor y explica cerca del 30\,\% de la variación del
+        gasto; variables como el área de residencia, la educación o el empleo podrían
+        mejorar la predicción.
+  \item El ingreso y el gasto provienen de la misma encuesta y están sujetos a error de
+        declaración; el 43,0\,\% de los hogares reporta un gasto mayor que su ingreso.
+  \item Los extremos de la distribución tienen pocos datos (79 hogares con más de
+        S/ 2\,000 y 15 con más de S/ 4\,000 por persona), donde los polinomios de grado
+        alto no son confiables.
+  \item No se usaron los factores de expansión; los resultados describen la muestra y no
+        constituyen estimaciones oficiales para la población de Puno.
+  \item El análisis corresponde a un solo año y departamento.
+  \item El grado se eligió y evaluó con los mismos pliegues; una estimación sin sesgo del
+        error final requeriría validación anidada o un conjunto de prueba independiente.
+  \item Los datos se obtuvieron de una copia pública del archivo del INEI, verificada pero
+        no descargada directamente del servidor oficial.
+\end{enumerate}
+
+% =====================================================================
+\section{Conclusiones}\label{sec:conclusiones}
+
+\begin{enumerate}
+  \item La validación cruzada permitió elegir la complejidad del modelo con datos no
+        usados en el ajuste: K-Fold 5 y K-Fold 10 eligieron el grado 6, y GroupKFold y
+        LOOCV, el grado 7.
+  \item Las diferencias entre grados fueron menores que la variabilidad entre pliegues; con
+        la regla de un error estándar, el modelo lineal es la opción preferible.
+  \item El sobreajuste se manifestó en los grados 9 y 10, cuyo error de validación aumentó
+        aunque el de entrenamiento siguió disminuyendo.
+  \item Una partición única 70/30 produjo resultados inestables y engañosos, lo que
+        justifica el uso de validación cruzada.
+  \item $k=5$ ofrece prácticamente la misma estimación que $k=10$ y LOOCV con una fracción
+        del costo.
+  \item El uso de un \emph{Pipeline} garantiza que el preprocesamiento no utilice
+        información de validación, aunque en este modelo particular la fuga no alteró el
+        error.
+\end{enumerate}
+
+\section*{Disponibilidad de datos y código}
+Los datos de Puno, el código en Python, las figuras y las tablas de resultados se
+encuentran en el repositorio público del autor en GitHub
+(\texttt{validacion-cruzada-enaho-puno}), con instrucciones de reproducción en su archivo
+README.
+
+% =====================================================================
+\begin{thebibliography}{99}\small
+\setlength{\itemsep}{2pt}
+
+\bibitem{arlot2010}
+Arlot, S. y Celisse, A. (2010). A survey of cross-validation procedures for model
+selection. \emph{Statistics Surveys}, 4, 40--79.
+
+\bibitem{peruano2026}
+Diario Oficial El Peruano (2026). INEI: pobreza se redujo en 1,9\,\% en el
+2025 y afecta al 25,7\,\% de peruanos.
+\url{https://elperuano.pe/noticia/295035-inei-pobreza-se-redujo-en-19-en-el-2025-y-afecta-al-257-de-peruanos}
+
+\bibitem{hastie2009}
+Hastie, T., Tibshirani, R. y Friedman, J. (2009). \emph{The Elements of Statistical
+Learning} (2.ª ed.). Springer.
+
+\bibitem{hunter2007}
+Hunter, J. D. (2007). Matplotlib: A 2D graphics environment. \emph{Computing in Science
+\& Engineering}, 9(3), 90--95.
+
+\bibitem{inei2026enaho}
+Instituto Nacional de Estadística e Informática (2026). \emph{Encuesta Nacional de
+Hogares 2025: Condiciones de Vida y Pobreza, Módulo 34 Sumarias} [base de datos]. INEI.
+\url{https://proyectos.inei.gob.pe/microdatos/}
+
+\bibitem{inei2026dicc}
+Instituto Nacional de Estadística e Informática (2026). \emph{Diccionario de datos ENAHO
+2025}. INEI.
+
+\bibitem{james2021}
+James, G., Witten, D., Hastie, T. y Tibshirani, R. (2021). \emph{An Introduction to
+Statistical Learning} (2.ª ed.). Springer.
+
+\bibitem{kaufman2012}
+Kaufman, S., Rosset, S., Perlich, C. y Stitelman, O. (2012). Leakage in data mining:
+Formulation, detection, and avoidance. \emph{ACM Transactions on Knowledge Discovery from
+Data}, 6(4), art. 15.
+
+\bibitem{kohavi1995}
+Kohavi, R. (1995). A study of cross-validation and bootstrap for accuracy estimation and
+model selection. En \emph{Proceedings of the 14th International Joint Conference on
+Artificial Intelligence} (pp. 1137--1143).
+
+\bibitem{mckinney2010}
+McKinney, W. (2010). Data structures for statistical computing in Python. En
+\emph{Proceedings of the 9th Python in Science Conference} (pp. 56--61).
+
+\bibitem{pedregosa2011}
+Pedregosa, F. et al. (2011). Scikit-learn: Machine learning in Python. \emph{Journal of
+Machine Learning Research}, 12, 2825--2830.
+
+\bibitem{roberts2017}
+Roberts, D. R. et al. (2017). Cross-validation strategies for data with temporal,
+spatial, hierarchical, or phylogenetic structure. \emph{Ecography}, 40(8), 913--929.
+
+\bibitem{copia2026}
+russbell456 (2026). \emph{Inteligencia-Artificial} [repositorio con el archivo
+\texttt{Sumaria-2025.csv}]. GitHub.
+\url{https://github.com/russbell456/Inteligencia-Artificial}
+
+\bibitem{copia2026b}
+DBaldeonM (2026). \emph{EST145-datos} [repositorio con microdatos ENAHO 2025]. GitHub.
+\url{https://github.com/DBaldeonM/EST145-datos}
+
+\bibitem{stone1974}
+Stone, M. (1974). Cross-validatory choice and assessment of statistical predictions.
+\emph{Journal of the Royal Statistical Society: Series B}, 36(2), 111--147.
+
+\end{thebibliography}
+
+\end{document}

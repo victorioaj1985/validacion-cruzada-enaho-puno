@@ -1,0 +1,23 @@
+# Archivo nacional del INEI (pesa ~23 MB; se descarga aparte si se quiere)
+datos/crudos/Sumaria-2025.csv
+datos/crudos/Sumaria-2025.dta
+datos/crudos/*.zip
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Entornos virtuales
+.venv/
+venv/
+
+# Configuración local de editores
+.vscode/
+.positron/
+.Rproj.user/
+
+# Archivos del sistema
+.DS_Store
+Thumbs.db
+desktop.ini

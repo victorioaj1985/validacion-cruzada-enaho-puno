@@ -1,0 +1,16 @@
+RESUMEN - Validación cruzada con la ENAHO 2025 (Puno)
+=======================================================
+Hogares: 1,079  |  Conglomerados: 185
+Modelo: ln(gasto mensual por persona) = polinomio de ln(ingreso mensual por persona)
+
+Mejor grado según cada método:
+  - Partición 70/30: grado 6, MSE = 0.2358
+  - K-Fold 5: grado 6, MSE = 0.2717  (regla de 1 error estándar: grado 1)
+  - K-Fold 10: grado 6, MSE = 0.2724  (regla de 1 error estándar: grado 1)
+  - GroupKFold 5 (conglomerados): grado 7, MSE = 0.2718  (regla de 1 error estándar: grado 1)
+  - LOOCV (k = n): grado 7, MSE = 0.2721  (regla de 1 error estándar: grado 1)
+
+Estabilidad (K-Fold 5 con 20 semillas): grado 3: 2 veces, grado 6: 7 veces, grado 7: 11 veces
+
+Modelo final: grado 6, R² = 0.297, MSE de validación cruzada = 0.2717
+Elasticidad gasto-ingreso (modelo lineal): 0.388

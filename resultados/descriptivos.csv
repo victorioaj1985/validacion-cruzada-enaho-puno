@@ -1,0 +1,4 @@
+,descripcion,count,mean,std,min,25%,50%,75%,max
+ingreso_pc,Ingreso neto mensual por persona (S/),1079.0,815.12,820.37,46.65,324.05,559.67,1005.78,8150.32
+gasto_pc,Gasto total mensual por persona (S/),1079.0,613.43,446.99,58.25,333.31,490.92,735.01,4911.21
+MIEPERHO,Miembros del hogar,1079.0,2.74,1.56,1.0,2.0,2.0,4.0,10.0
